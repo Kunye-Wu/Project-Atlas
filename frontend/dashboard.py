@@ -7,7 +7,7 @@ import os
 from datetime import datetime, timedelta
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from ai.coach import ask_atlas, get_weekly_checkin
-from backend.plateau_detector import detect_plateaus
+from backend.plateau_detector import detect_plateaus, format_trend
 
 st.set_page_config(page_title="Project Atlas", page_icon="🏋️", layout="wide")
 
@@ -126,8 +126,9 @@ cols = st.columns(3)
 col_idx = 0
 for lift, data in plateau_data.items():
     with cols[col_idx % 3]:
-        detail = (f"{data['label']}: {data['first_value']} → {data['last_value']} {data['unit']}"
-                  f"\n\n{data['pct_change']:+.1f}% over {data['sessions_analyzed']} sessions")
+        best_label = "All-time best e1RM" if data['metric'] == 'e1rm' else "All-time best"
+        detail = (f"{best_label}: {data['all_time_best']} {data['unit']}"
+                  f"\n\nTrend: {format_trend(data)}")
         if data['plateau']:
             st.error(f"⚠️ {lift}\n\n{detail}")
         else:

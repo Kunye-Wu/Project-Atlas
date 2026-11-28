@@ -5,7 +5,7 @@ from anthropic import Anthropic
 from dotenv import load_dotenv
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from backend.plateau_detector import detect_plateaus
+from backend.plateau_detector import detect_plateaus, format_trend
 
 load_dotenv()
 
@@ -68,9 +68,9 @@ def get_training_summary():
     for lift, data in plateau_data.items():
         status = "⚠️ PLATEAU" if data['plateau'] else "✅ PROGRESSING"
         plateau_lines.append(
-            f"  {lift}: {status} | {data['label']} {data['first_value']} → {data['last_value']} {data['unit']} "
-            f"({data['pct_change']:+.1f}% over {data['sessions_analyzed']} sessions, "
-            f"{data['first_date']} → {data['last_date']})"
+            f"  {lift}: {status} | all-time best {data['all_time_best']} {data['unit']} "
+            f"({data['all_time_best_date']}) | {format_trend(data)}, "
+            f"{data['previous_start']} → {data['recent_end']}"
         )
     plateau_summary = "\n".join(plateau_lines)
 
@@ -219,7 +219,7 @@ Major lift e1RM this week vs prior week:
     plateau_lines = []
     for lift, data in plateau_data.items():
         status = "⚠️ PLATEAU" if data['plateau'] else "✅ PROGRESSING"
-        plateau_lines.append(f"  {lift}: {status} ({data['pct_change']:+.1f}%)")
+        plateau_lines.append(f"  {lift}: {status} ({format_trend(data)})")
     plateau_text = "\n".join(plateau_lines)
 
     system_prompt = """You are Atlas, an intelligent fitness coach. Generate a concise, proactive weekly check-in summary for Kevin. 
@@ -272,7 +272,7 @@ Here are Kevin's personal records (top lifts by weight):
 Here is Kevin's training volume by workout type (all-time, total sets and sessions):
 {volume_data}
 
-Here is the current plateau status for Kevin's tracked lifts (based on the trend over the last 4 sessions: estimated 1RM for weighted lifts, best reps per session for bodyweight lifts):
+Here is the current plateau status for Kevin's tracked lifts (trend = best of the last 4 sessions vs best of the 4 sessions before; estimated 1RM for weighted lifts, reps for bodyweight lifts, where a plateau means no gain of at least 1 rep):
 {plateau_summary}
 
 Here are Kevin's athlete notes — personal context he's logged that the data can't capture (injuries, life factors, subjective feelings):

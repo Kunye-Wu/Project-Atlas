@@ -62,12 +62,17 @@ def select_tracked_lifts(conn, weeks=RECENT_WEEKS,
     return [(lift, candidates[lift][0]) for lift in (main + others)[:max_lifts]]
 
 
-def detect_plateaus(min_sessions=4, threshold_pct=3.0):
+def detect_plateaus(window=4, threshold_pct=3.0, min_rep_gain=1):
     """
-    For each tracked lift, calculate the trend of its metric over recent sessions:
-    estimated 1RM for weighted lifts, best reps per session for bodyweight lifts.
-    Flag as plateau if improvement is less than threshold_pct over min_sessions.
-    Epley formula for estimated 1RM: weight * (1 + reps/30)
+    For each tracked lift, compare its best value over the last `window` sessions
+    against its best over the `window` sessions before that. The value is estimated
+    1RM for weighted lifts (Epley: weight * (1 + reps/30)) and reps for bodyweight
+    lifts, taking the best set of each session.
+
+    A weighted lift is flagged as a plateau if the recent best is less than
+    threshold_pct above the previous best; a bodyweight lift if the recent best
+    isn't at least min_rep_gain reps above the previous best.
+    Also reports the all-time best value and when it was set.
     """
     conn = sqlite3.connect('data/atlas.db')
 
@@ -85,9 +90,6 @@ def detect_plateaus(min_sessions=4, threshold_pct=3.0):
             ORDER BY start_time
         """, conn, params=(lift,))
 
-        if len(df) < min_sessions:
-            continue
-
         if metric == 'e1rm':
             df['value'] = df['weight_lbs'] * (1 + df['reps'] / 30)
         else:
@@ -98,31 +100,53 @@ def detect_plateaus(min_sessions=4, threshold_pct=3.0):
         df = df.dropna(subset=['date'])
         df['date'] = df['date'].dt.date
 
-        sessions = df.groupby('date')['value'].max().reset_index()
-        sessions = sessions.sort_values('date').tail(min_sessions)
-
-        if len(sessions) < min_sessions:
+        sessions = df.groupby('date')['value'].max().reset_index().sort_values('date')
+        if len(sessions) < 2 * window:
             continue
 
-        first_value = sessions.iloc[0]['value']
-        last_value = sessions.iloc[-1]['value']
-        pct_change = ((last_value - first_value) / first_value) * 100
+        recent = sessions.tail(window)
+        previous = sessions.iloc[-2 * window:-window]
+        recent_best = recent['value'].max()
+        previous_best = previous['value'].max()
+        change = recent_best - previous_best
+        pct_change = (change / previous_best) * 100
+        best_row = sessions.loc[sessions['value'].idxmax()]
+
+        if metric == 'e1rm':
+            plateau = pct_change < threshold_pct
+            fmt = lambda v: round(float(v), 1)
+        else:
+            plateau = change < min_rep_gain
+            fmt = lambda v: int(v)
 
         results[lift] = {
             'metric': metric,
             'label': spec['label'],
             'unit': spec['unit'],
-            'first_value': round(first_value, 1) if metric == 'e1rm' else int(first_value),
-            'last_value': round(last_value, 1) if metric == 'e1rm' else int(last_value),
+            'all_time_best': fmt(best_row['value']),
+            'all_time_best_date': str(best_row['date']),
+            'recent_best': fmt(recent_best),
+            'previous_best': fmt(previous_best),
+            'change': fmt(change),
             'pct_change': round(pct_change, 1),
-            'sessions_analyzed': len(sessions),
-            'first_date': str(sessions.iloc[0]['date']),
-            'last_date': str(sessions.iloc[-1]['date']),
-            'plateau': pct_change < threshold_pct
+            'window': window,
+            'recent_start': str(recent.iloc[0]['date']),
+            'recent_end': str(recent.iloc[-1]['date']),
+            'previous_start': str(previous.iloc[0]['date']),
+            'previous_end': str(previous.iloc[-1]['date']),
+            'plateau': plateau,
         }
 
     conn.close()
     return results
+
+
+def format_trend(data):
+    """One-line trend: previous-window best → recent-window best, with the change."""
+    change = (f"{data['change']:+d} reps" if data['metric'] == 'reps'
+              else f"{data['pct_change']:+.1f}%")
+    return (f"best of last {data['window']} sessions {data['recent_best']} vs "
+            f"{data['previous_best']} {data['unit']} in the {data['window']} before ({change})")
 
 if __name__ == "__main__":
     print("=== ATLAS PLATEAU DETECTION ===\n")
@@ -132,7 +156,7 @@ if __name__ == "__main__":
         status = "⚠️  PLATEAU DETECTED" if data['plateau'] else "✅ PROGRESSING"
         print(f"{lift}")
         print(f"  Status: {status}")
-        print(f"  {data['label']}: {data['first_value']} → {data['last_value']} {data['unit']}")
-        print(f"  Change: {data['pct_change']:+.1f}% over {data['sessions_analyzed']} sessions")
-        print(f"  Period: {data['first_date']} → {data['last_date']}")
+        print(f"  All-time best: {data['all_time_best']} {data['unit']} ({data['all_time_best_date']})")
+        print(f"  Trend: {format_trend(data)}")
+        print(f"  Periods: {data['previous_start']} → {data['previous_end']} vs {data['recent_start']} → {data['recent_end']}")
         print()
