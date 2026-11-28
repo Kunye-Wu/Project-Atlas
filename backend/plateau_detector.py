@@ -66,7 +66,8 @@ def detect_plateaus(window=4, threshold_pct=3.0, min_rep_gain=1):
     """
     For each tracked lift, compare its best value over the last `window` sessions
     against its best over the `window` sessions before that. The value is estimated
-    1RM for weighted lifts (Epley: weight * (1 + reps/30)) and reps for bodyweight
+    1RM for weighted lifts (Epley: weight * (1 + reps/30), or just the weight for
+    singles) and reps for bodyweight
     lifts, taking the best set of each session.
 
     A weighted lift is flagged as a plateau if the recent best is less than
@@ -91,7 +92,9 @@ def detect_plateaus(window=4, threshold_pct=3.0, min_rep_gain=1):
         """, conn, params=(lift,))
 
         if metric == 'e1rm':
-            df['value'] = df['weight_lbs'] * (1 + df['reps'] / 30)
+            # Epley overestimates singles, so a 1-rep set's e1RM is the weight itself
+            df['value'] = df['weight_lbs'].where(
+                df['reps'] == 1, df['weight_lbs'] * (1 + df['reps'] / 30))
         else:
             df['value'] = df['reps']
 
