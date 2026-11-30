@@ -29,6 +29,9 @@ Atlas answers with your actual data, your actual history, and your actual contex
 
 ## Features
 
+### 👋 Welcome Section
+The dashboard opens with a short intro ("Your lifts, explained.") and asks how long you've been lifting (under 1 year, 1–3 years, or 3+ years) and keeps your answer for the session.
+
 ### 🔄 Live Data Sync
 Upload your latest Hevy CSV export and Atlas rebuilds its database instantly — no terminal required.
 
@@ -36,7 +39,7 @@ Upload your latest Hevy CSV export and Atlas rebuilds its database instantly —
 Atlas proactively summarizes your week without being asked: training volume, lift trends, flags, and a specific recommendation for next week.
 
 ### 🔍 Plateau Detection
-Custom Epley e1RM trend analysis across 12 tracked lifts. Flags any lift with less than 3% improvement over the last 4 sessions — with green/red visual cards on the dashboard.
+Custom Epley e1RM trend analysis on lifts Atlas picks automatically: any exercise with 6+ sessions in the last 12 weeks of data (up to 9, with the main lifts pinned when they qualify). Bodyweight lifts like pull-ups are tracked by best reps instead of e1RM. A lift is flagged when the best of its last 4 sessions is less than 3% above the 4 sessions before (or not at least 1 rep higher for bodyweight lifts), with green/red cards on the dashboard showing the all-time best and recent trend.
 
 ### 📈 Exercise Progression Charts
 Interactive Plotly charts for any exercise in your database, with gold star markers on every PR date and hover tooltips showing exact weight and date.
@@ -90,7 +93,7 @@ python3 -m streamlit run frontend/dashboard.py
 
 ## Data
 
-Built on 4,100+ real sets logged from September 2025 through present — squats, bench, deadlifts, overhead press, accessory work, and more. Atlas's coaching is grounded in longitudinal training history, not synthetic data.
+Built on 4,432 real working sets logged from September 2025 through November 2026 — squats, bench, deadlifts, overhead press, accessory work, and more. Atlas's coaching is grounded in longitudinal training history, not synthetic data.
 
 ---
 
