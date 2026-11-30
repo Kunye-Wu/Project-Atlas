@@ -28,6 +28,16 @@ OWNER = _owner_mode()
 st.title("🏋️ Project Atlas")
 st.subheader("An AI strength coach that interprets training data, not just tracks it")
 
+# ── Welcome ───────────────────────────────────────────────────
+st.header("Your lifts, explained.")
+st.write("Track your strength, spot plateaus, and get coaching from your own data.")
+st.radio(
+    "How long have you been lifting?",
+    ["Under 1 year", "1–3 years", "3+ years"],
+    index=None,
+    key="level",
+)
+
 _range = pd.read_sql_query("SELECT MIN(start_time) AS a, MAX(start_time) AS b FROM sets", conn).iloc[0]
 _start = pd.to_datetime(_range['a']).strftime('%B %Y')
 _end = pd.to_datetime(_range['b']).strftime('%B %d, %Y')
