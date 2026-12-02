@@ -5,7 +5,7 @@ from anthropic import Anthropic
 from dotenv import load_dotenv
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from backend.plateau_detector import detect_plateaus, format_trend
+from backend.plateau_detector import detect_plateaus, format_trend, e1rm
 
 load_dotenv()
 
@@ -209,11 +209,11 @@ def get_weekly_checkin(level=None):
             prior_lift = prior_sets[prior_sets['exercise_title'] == lift].copy()
 
             if not recent_lift.empty:
-                recent_lift['e1rm'] = recent_lift['weight_lbs'] * (1 + recent_lift['reps'] / 30)
+                recent_lift['e1rm'] = e1rm(recent_lift['weight_lbs'], recent_lift['reps'])
                 best_recent = recent_lift['e1rm'].max()
 
                 if not prior_lift.empty:
-                    prior_lift['e1rm'] = prior_lift['weight_lbs'] * (1 + prior_lift['reps'] / 30)
+                    prior_lift['e1rm'] = e1rm(prior_lift['weight_lbs'], prior_lift['reps'])
                     best_prior = prior_lift['e1rm'].max()
                     pct_change = ((best_recent - best_prior) / best_prior) * 100
                     lift_comparisons.append(f"  {lift}: e1RM {best_recent:.1f} lbs ({pct_change:+.1f}% vs prior week)")

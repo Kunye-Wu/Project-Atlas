@@ -21,6 +21,16 @@ METRICS = {
 }
 
 
+def e1rm(weight, reps):
+    """Epley estimated 1RM: weight * (1 + reps/30), except a single (reps == 1) is the weight itself.
+
+    Works on scalars or pandas Series.
+    """
+    if isinstance(weight, pd.Series) or isinstance(reps, pd.Series):
+        return pd.Series(weight).where(reps == 1, weight * (1 + reps / 30))
+    return weight if reps == 1 else weight * (1 + reps / 30)
+
+
 def select_tracked_lifts(conn, weeks=RECENT_WEEKS,
                          min_sessions=MIN_RECENT_SESSIONS,
                          max_lifts=MAX_TRACKED_LIFTS):
@@ -92,9 +102,7 @@ def detect_plateaus(window=4, threshold_pct=3.0, min_rep_gain=1):
         """, conn, params=(lift,))
 
         if metric == 'e1rm':
-            # Epley overestimates singles, so a 1-rep set's e1RM is the weight itself
-            df['value'] = df['weight_lbs'].where(
-                df['reps'] == 1, df['weight_lbs'] * (1 + df['reps'] / 30))
+            df['value'] = e1rm(df['weight_lbs'], df['reps'])
         else:
             df['value'] = df['reps']
 
