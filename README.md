@@ -30,7 +30,7 @@ Atlas answers with your actual data, your actual history, and your actual contex
 ## Features
 
 ### 👋 Welcome Section
-The dashboard opens with a short intro ("Your lifts, explained.") and asks how long you've been lifting (under 1 year, 1–3 years, or 3+ years) and keeps your answer for the session.
+The dashboard opens with a short intro ("Your lifts, explained.") and asks how long you've been lifting (under 1 year, 1–3 years, or 3+ years) and keeps your answer for the session. The AI coach uses it to tailor the weekly check-in and chat answers: under 1 year gets simple, encouraging language focused on consistency and form (with terms like e1RM explained), 1–3 years gets moderate detail, and 3+ years (or no answer) gets the full analysis.
 
 ### 🔄 Live Data Sync
 Upload your latest Hevy CSV export and Atlas rebuilds its database instantly — no terminal required.

@@ -24,6 +24,25 @@ def _finish(message):
         text += "\n\n_(Answer shortened — ask a follow-up for more detail.)_"
     return text
 
+LEVEL_GUIDANCE = {
+    "Under 1 year": (
+        "The reader has been lifting for under 1 year. Use simple, everyday words and an encouraging tone. "
+        "Focus on consistency and good form rather than fine-grained numbers. Avoid jargon; whenever you use a "
+        "term like e1RM (estimated one-rep max), plateau, volume or RPE, explain it in plain language the first time."
+    ),
+    "1–3 years": (
+        "The reader has been lifting for 1–3 years. Give moderate detail: reference key numbers and trends, "
+        "but keep the analysis focused and briefly explain less common terms."
+    ),
+}
+
+
+def _level_note(level):
+    """Extra system-prompt guidance for the reader's lifting experience; empty for 3+ years or no pick."""
+    guidance = LEVEL_GUIDANCE.get(level)
+    return f"\n\nAudience: {guidance}" if guidance else ""
+
+
 def get_training_summary():
     """Pull comprehensive training data — full history per major lift, plus recent overall activity."""
     conn = sqlite3.connect('data/atlas.db')
@@ -128,7 +147,7 @@ def get_training_summary():
     return lift_history_text, prs.to_string(index=False), recent_volume.to_string(index=False), plateau_summary, athlete_notes_text, goals_text
 
 
-def get_weekly_checkin():
+def get_weekly_checkin(level=None):
     """Generate a proactive weekly check-in summary based on last 7 days of training."""
     conn = sqlite3.connect('data/atlas.db')
 
@@ -229,7 +248,7 @@ Be direct and specific — reference actual numbers. Structure it clearly with t
 3. Flags (anything to watch — plateaus, missing lifts, fatigue signs)
 4. Recommendation (one clear action for next week)
 
-Keep the total response under 300 words. Use bold for section headers."""
+Keep the total response under 300 words. Use bold for section headers.""" + _level_note(level)
 
     user_prompt = f"""Here is Kevin's training data for the weekly check-in:
 
@@ -257,7 +276,7 @@ Generate Kevin's weekly check-in."""
     return _finish(message)
 
 
-def ask_atlas(question, chat_history=None):
+def ask_atlas(question, chat_history=None, level=None):
     """Send a question to Claude with training data as context."""
     if chat_history is None:
         chat_history = []
@@ -284,7 +303,7 @@ Here are Kevin's current training goals:
 Here is Kevin's complete training history for his major lifts:
 {lift_histories}
 
-Answer Kevin's question as a knowledgeable, direct strength coach would. Reference specific numbers and dates from his actual data when relevant. Be concise but insightful. Avoid generic fitness advice — ground everything in his real training history. When relevant, proactively reference the plateau status of specific lifts. If athlete notes are relevant to the question, reference them explicitly. When discussing a lift that has a goal set, reference the goal and how current progress relates to it."""
+Answer Kevin's question as a knowledgeable, direct strength coach would. Reference specific numbers and dates from his actual data when relevant. Be concise but insightful. Avoid generic fitness advice — ground everything in his real training history. When relevant, proactively reference the plateau status of specific lifts. If athlete notes are relevant to the question, reference them explicitly. When discussing a lift that has a goal set, reference the goal and how current progress relates to it.""" + _level_note(level)
 
     messages = chat_history + [{"role": "user", "content": question}]
 

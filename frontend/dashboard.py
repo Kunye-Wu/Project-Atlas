@@ -115,7 +115,7 @@ col_btn1, col_btn2 = st.columns([1, 5])
 with col_btn1:
     if st.button("Generate Check-in"):
         with st.spinner("Atlas is reviewing your week..."):
-            st.session_state.weekly_checkin = get_weekly_checkin()
+            st.session_state.weekly_checkin = get_weekly_checkin(level=st.session_state.get("level"))
 
 if st.session_state.weekly_checkin:
     st.markdown(st.session_state.weekly_checkin)
@@ -419,6 +419,6 @@ if prompt := st.chat_input("Ask Atlas a question..."):
                 {"role": m["role"], "content": m["content"]}
                 for m in st.session_state.messages[:-1]
             ]
-            response = ask_atlas(prompt, chat_history=history)
+            response = ask_atlas(prompt, chat_history=history, level=st.session_state.get("level"))
             st.markdown(response)
     st.session_state.messages.append({"role": "assistant", "content": response})
