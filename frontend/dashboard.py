@@ -24,6 +24,52 @@ def _owner_mode():
 
 OWNER = _owner_mode()
 
+# ── AI usage limits (public demo only) ─────────────────────────
+# Every check-in or chat answer is a paid Claude API call. The public demo
+# caps calls per visitor session and across all visitors per day, so one
+# person (or a bot) can't drain the API budget. Owner mode is unlimited.
+# Override in Streamlit secrets or env vars if needed.
+def _limit(name, default):
+    try:
+        val = st.secrets.get(name, None)
+    except Exception:
+        val = None
+    try:
+        return int(val if val is not None else os.environ.get(name, default))
+    except (TypeError, ValueError):
+        return default
+
+SESSION_AI_LIMIT = _limit("SESSION_AI_LIMIT", 6)   # calls per visitor session
+DAILY_AI_LIMIT = _limit("DAILY_AI_LIMIT", 150)     # calls per day, all visitors
+MAX_QUESTION_CHARS = 500
+
+@st.cache_resource
+def _daily_counter():
+    # Shared by every session on this server; resets when the day changes
+    # (and when the app restarts, which only makes it more generous).
+    return {"date": None, "count": 0}
+
+def _ai_call_allowed():
+    """Return (allowed, message). Does not consume a call."""
+    if OWNER:
+        return True, ""
+    counter = _daily_counter()
+    today = datetime.now().date()
+    if counter["date"] != today:
+        counter["date"], counter["count"] = today, 0
+    if counter["count"] >= DAILY_AI_LIMIT:
+        return False, "Atlas has reached today's limit for the public demo. Please come back tomorrow."
+    if st.session_state.get("ai_calls", 0) >= SESSION_AI_LIMIT:
+        return False, (f"You've used all {SESSION_AI_LIMIT} AI responses for this demo session. "
+                       "Thanks for trying Atlas!")
+    return True, ""
+
+def _record_ai_call():
+    if OWNER:
+        return
+    st.session_state["ai_calls"] = st.session_state.get("ai_calls", 0) + 1
+    _daily_counter()["count"] += 1
+
 # ── Header ────────────────────────────────────────────────────
 st.title("🏋️ Project Atlas")
 st.subheader("An AI strength coach that interprets training data, not just tracks it")
@@ -114,8 +160,13 @@ if "weekly_checkin" not in st.session_state:
 col_btn1, col_btn2 = st.columns([1, 5])
 with col_btn1:
     if st.button("Generate Check-in"):
-        with st.spinner("Atlas is reviewing your week..."):
-            st.session_state.weekly_checkin = get_weekly_checkin(level=st.session_state.get("level"))
+        allowed, limit_msg = _ai_call_allowed()
+        if not allowed:
+            st.warning(limit_msg)
+        else:
+            with st.spinner("Atlas is reviewing your week..."):
+                st.session_state.weekly_checkin = get_weekly_checkin(level=st.session_state.get("level"))
+            _record_ai_call()
 
 if st.session_state.weekly_checkin:
     st.markdown(st.session_state.weekly_checkin)
@@ -401,6 +452,10 @@ conn.close()
 st.divider()
 st.subheader("🤖 Ask Atlas")
 st.caption("Ask Atlas about Kevin's training — it coaches from Kevin's real data.")
+if not OWNER:
+    _used = st.session_state.get("ai_calls", 0)
+    st.caption(f"Demo limit: {max(SESSION_AI_LIMIT - _used, 0)} of {SESSION_AI_LIMIT} AI responses left this session "
+               "(check-ins and chat answers both count).")
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
@@ -409,16 +464,21 @@ for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-if prompt := st.chat_input("Ask Atlas a question..."):
-    st.session_state.messages.append({"role": "user", "content": prompt})
-    with st.chat_message("user"):
-        st.markdown(prompt)
-    with st.chat_message("assistant"):
-        with st.spinner("Atlas is thinking..."):
-            history = [
-                {"role": m["role"], "content": m["content"]}
-                for m in st.session_state.messages[:-1]
-            ]
-            response = ask_atlas(prompt, chat_history=history, level=st.session_state.get("level"))
-            st.markdown(response)
-    st.session_state.messages.append({"role": "assistant", "content": response})
+if prompt := st.chat_input("Ask Atlas a question...", max_chars=MAX_QUESTION_CHARS):
+    allowed, limit_msg = _ai_call_allowed()
+    if not allowed:
+        st.warning(limit_msg)
+    else:
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
+        with st.chat_message("assistant"):
+            with st.spinner("Atlas is thinking..."):
+                history = [
+                    {"role": m["role"], "content": m["content"]}
+                    for m in st.session_state.messages[:-1]
+                ]
+                response = ask_atlas(prompt, chat_history=history, level=st.session_state.get("level"))
+                st.markdown(response)
+        st.session_state.messages.append({"role": "assistant", "content": response})
+        _record_ai_call()
