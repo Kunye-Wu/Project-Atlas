@@ -1,7 +1,11 @@
-import sqlite3
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
 
-conn = sqlite3.connect('data/atlas.db')
+from backend.db import DEFAULT_DB, connect
+
+conn = connect(DEFAULT_DB)
 
 # ── 1. Squat progression (heaviest set per workout day) ──────────────────
 print("=== SQUAT PROGRESSION ===")
