@@ -1,7 +1,7 @@
 # Project Atlas
 
 Project Atlas is an AI fitness coach that interprets training data rather than just logging it: "the intelligence layer, not the logging layer."
-It is built on Kevin's personal Hevy workout export (4,432 working sets, 5,600+ total logged, since Sep 2025), loaded into a SQLite database (`atlas.db`).
+It is built on Kevin's personal Hevy workout export (4,590 working sets, 5,800+ total logged, Sep 2025 through Dec 18, 2026), loaded into a SQLite database (`atlas.db`).
 Stack: Streamlit frontend (`frontend/dashboard.py`), Python backend (`backend/`), and a Claude API coaching layer (`ai/coach.py`).
 Features: Epley e1RM plateau detection, PR cards and charts, goal tracking with ETAs, athlete notes, a weekly check-in, and a chat coach with conversation memory.
 It is deployed publicly on Streamlit Community Cloud; dates are stored in ISO format because plain-text dates once silently broke every date query.

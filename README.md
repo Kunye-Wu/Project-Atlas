@@ -93,7 +93,7 @@ python3 -m streamlit run frontend/dashboard.py
 
 ## Data
 
-Built on 4,432 real working sets logged from September 2025 through November 2026 — squats, bench, deadlifts, overhead press, accessory work, and more. Atlas's coaching is grounded in longitudinal training history, not synthetic data.
+Built on 4,590 real working sets (5,800+ total logged) from September 2025 through December 18, 2026 — squats, bench, deadlifts, overhead press, accessory work, and more. Atlas's coaching is grounded in longitudinal training history, not synthetic data.
 
 ---
 
