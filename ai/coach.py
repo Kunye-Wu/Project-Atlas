@@ -1,11 +1,11 @@
 import os
-import sqlite3
 import pandas as pd
 from anthropic import Anthropic
 from dotenv import load_dotenv
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from backend.plateau_detector import detect_plateaus, format_trend, e1rm
+from backend.db import DEFAULT_DB, connect
+from backend.plateau_detector import detect_plateaus, format_trend, e1rm, featured_lifts
 
 load_dotenv()
 
@@ -43,21 +43,43 @@ def _level_note(level):
     return f"\n\nAudience: {guidance}" if guidance else ""
 
 
-def get_training_summary():
-    """Pull comprehensive training data — full history per major lift, plus recent overall activity."""
-    conn = sqlite3.connect('data/atlas.db')
+KEVIN_MAJOR_LIFTS = ['Squat (Barbell)', 'Bench Press (Barbell)', 'Deadlift (Trap bar)', 'Overhead Press (Barbell)']
 
-    major_lifts = ['Squat (Barbell)', 'Bench Press (Barbell)', 'Deadlift (Trap bar)', 'Overhead Press (Barbell)']
+# How the prompts refer to the athlete: Kevin for the demo data, a neutral
+# "the athlete" for a visitor's upload.
+KEVIN = {"name": "Kevin", "poss": "Kevin's", "his": "his", "he_has": "he's",
+         "intro": "Kevin, a serious lifter", "context": ""}
+VISITOR = {"name": "the athlete", "poss": "the athlete's", "his": "their", "he_has": "they've",
+           "intro": "a lifter who uploaded their own Hevy export for this visit",
+           "context": ("\n\nThe reader is the athlete: address them as \"you\". This data comes from their own "
+                       "uploaded Hevy export. You know nothing about them beyond it, and they have no athlete "
+                       "notes or goals in Atlas.")}
+
+
+def _is_demo(db):
+    return db == DEFAULT_DB
+
+
+def _major_lifts(conn, db):
+    """Kevin's four main lifts for the demo; for an upload, its most-trained weighted lifts."""
+    return KEVIN_MAJOR_LIFTS if _is_demo(db) else featured_lifts(conn)
+
+
+def get_training_summary(db=DEFAULT_DB):
+    """Pull comprehensive training data — full history per major lift, plus recent overall activity."""
+    conn = connect(db)
+
+    major_lifts = _major_lifts(conn, db)
     lift_histories = {}
     for lift in major_lifts:
-        history = pd.read_sql_query(f"""
+        history = pd.read_sql_query("""
             SELECT start_time, weight_lbs, reps, set_type
             FROM sets
-            WHERE exercise_title = '{lift}'
+            WHERE exercise_title = ?
             AND set_type = 'normal'
             AND weight_lbs > 0
             ORDER BY start_time
-        """, conn)
+        """, conn, params=(lift,))
         if not history.empty:
             lift_histories[lift] = history.to_string(index=False)
 
@@ -82,7 +104,7 @@ def get_training_summary():
     conn.close()
 
     # Build plateau summary string
-    plateau_data = detect_plateaus()
+    plateau_data = detect_plateaus(db=db)
     plateau_lines = []
     for lift, data in plateau_data.items():
         status = "⚠️ PLATEAU" if data['plateau'] else "✅ PROGRESSING"
@@ -96,7 +118,7 @@ def get_training_summary():
     lift_history_text = "\n\n".join([f"=== {lift} full history ===\n{hist}" for lift, hist in lift_histories.items()])
 
     # Fetch athlete notes
-    notes_conn = sqlite3.connect('data/atlas.db')
+    notes_conn = connect(db)
     notes_df = pd.read_sql_query("""
         SELECT created_at, note
         FROM athlete_notes
@@ -112,7 +134,7 @@ def get_training_summary():
 
     # Fetch goals
     try:
-        goals_conn = sqlite3.connect('data/atlas.db')
+        goals_conn = connect(db)
         goals_df = pd.read_sql_query("""
             SELECT exercise, target_weight FROM goals ORDER BY created_at DESC
         """, goals_conn)
@@ -120,15 +142,15 @@ def get_training_summary():
 
         if not goals_df.empty:
             goal_lines = []
-            pr_conn = sqlite3.connect('data/atlas.db')
+            pr_conn = connect(db)
             for _, goal in goals_df.iterrows():
                 exercise = goal['exercise']
                 target = goal['target_weight']
-                pr_result = pd.read_sql_query(f"""
+                pr_result = pd.read_sql_query("""
                     SELECT MAX(weight_lbs) as pr FROM sets
-                    WHERE exercise_title = '{exercise}'
+                    WHERE exercise_title = ?
                     AND set_type = 'normal' AND weight_lbs > 0
-                """, pr_conn)
+                """, pr_conn, params=(exercise,))
                 current_pr = pr_result['pr'].iloc[0] if not pr_result.empty else 0
                 if current_pr:
                     pct = (current_pr / target) * 100
@@ -147,9 +169,18 @@ def get_training_summary():
     return lift_history_text, prs.to_string(index=False), recent_volume.to_string(index=False), plateau_summary, athlete_notes_text, goals_text
 
 
-def get_weekly_checkin(level=None):
-    """Generate a proactive weekly check-in summary based on last 7 days of training."""
-    conn = sqlite3.connect('data/atlas.db')
+def get_weekly_checkin(level=None, db=DEFAULT_DB):
+    """Generate a proactive weekly check-in summary based on last 7 days of training.
+
+    For Kevin's demo data the week ends today. For an upload it ends at the latest
+    workout in the export, so an older export still gets a meaningful check-in.
+    """
+    conn = connect(db)
+    if _is_demo(db):
+        anchor, week_note = 'now', ''
+    else:
+        anchor = conn.execute("SELECT MAX(start_time) FROM sets").fetchone()[0]
+        week_note = f" (the 7 days ending at the latest workout in the export, {anchor[:10]})"
 
     # Last 7 days of training
     recent_sets = pd.read_sql_query("""
@@ -157,9 +188,9 @@ def get_weekly_checkin(level=None):
         FROM sets
         WHERE set_type = 'normal'
         AND weight_lbs > 0
-        AND date(start_time) >= date('now', '-7 days')
+        AND date(start_time) >= date(?, '-7 days')
         ORDER BY start_time
-    """, conn)
+    """, conn, params=(anchor,))
 
     # Prior 7 days for comparison
     prior_sets = pd.read_sql_query("""
@@ -167,10 +198,10 @@ def get_weekly_checkin(level=None):
         FROM sets
         WHERE set_type = 'normal'
         AND weight_lbs > 0
-        AND date(start_time) >= date('now', '-14 days')
-        AND date(start_time) < date('now', '-7 days')
+        AND date(start_time) >= date(?, '-14 days')
+        AND date(start_time) < date(?, '-7 days')
         ORDER BY start_time
-    """, conn)
+    """, conn, params=(anchor, anchor))
 
     # All-time PRs for context
     prs = pd.read_sql_query("""
@@ -182,10 +213,11 @@ def get_weekly_checkin(level=None):
         LIMIT 15
     """, conn)
 
+    major_lifts = _major_lifts(conn, db)
     conn.close()
 
     # Fetch recent athlete notes (last 14 days)
-    notes_conn = sqlite3.connect('data/atlas.db')
+    notes_conn = connect(db)
     recent_notes_df = pd.read_sql_query("""
         SELECT created_at, note
         FROM athlete_notes
@@ -202,7 +234,6 @@ def get_weekly_checkin(level=None):
         sets_this_week = len(recent_sets)
         exercises_this_week = recent_sets['exercise_title'].nunique()
 
-        major_lifts = ['Squat (Barbell)', 'Bench Press (Barbell)', 'Deadlift (Trap bar)', 'Overhead Press (Barbell)']
         lift_comparisons = []
         for lift in major_lifts:
             recent_lift = recent_sets[recent_sets['exercise_title'] == lift].copy()
@@ -234,25 +265,26 @@ Major lift e1RM this week vs prior week:
     else:
         notes_text = "No notes logged in the last 14 days."
 
-    plateau_data = detect_plateaus()
+    plateau_data = detect_plateaus(db=db)
     plateau_lines = []
     for lift, data in plateau_data.items():
         status = "⚠️ PLATEAU" if data['plateau'] else "✅ PROGRESSING"
         plateau_lines.append(f"  {lift}: {status} ({format_trend(data)})")
     plateau_text = "\n".join(plateau_lines)
 
-    system_prompt = """You are Atlas, an intelligent fitness coach. Generate a concise, proactive weekly check-in summary for Kevin. 
+    who = KEVIN if _is_demo(db) else VISITOR
+    system_prompt = f"""You are Atlas, an intelligent fitness coach. Generate a concise, proactive weekly check-in summary for {who['name']}. 
 Be direct and specific — reference actual numbers. Structure it clearly with these sections:
 1. This Week's Training (what was done)
 2. Key Lifts (how the major lifts moved)
 3. Flags (anything to watch — plateaus, missing lifts, fatigue signs)
 4. Recommendation (one clear action for next week)
 
-Keep the total response under 300 words. Use bold for section headers.""" + _level_note(level)
+Keep the total response under 300 words. Use bold for section headers.""" + who['context'] + _level_note(level)
 
-    user_prompt = f"""Here is Kevin's training data for the weekly check-in:
+    user_prompt = f"""Here is {who['poss']} training data for the weekly check-in:
 
-LAST 7 DAYS:
+LAST 7 DAYS{week_note}:
 {recent_summary}
 
 PLATEAU STATUS:
@@ -264,7 +296,7 @@ RECENT ATHLETE NOTES (last 14 days):
 ALL-TIME PRs:
 {prs.to_string(index=False)}
 
-Generate Kevin's weekly check-in."""
+Generate {who['poss']} weekly check-in."""
 
     message = client.messages.create(
         model="claude-sonnet-4-6",
@@ -276,34 +308,35 @@ Generate Kevin's weekly check-in."""
     return _finish(message)
 
 
-def ask_atlas(question, chat_history=None, level=None):
+def ask_atlas(question, chat_history=None, level=None, db=DEFAULT_DB):
     """Send a question to Claude with training data as context."""
     if chat_history is None:
         chat_history = []
 
-    lift_histories, pr_data, volume_data, plateau_summary, athlete_notes_text, goals_text = get_training_summary()
+    lift_histories, pr_data, volume_data, plateau_summary, athlete_notes_text, goals_text = get_training_summary(db)
+    who = KEVIN if _is_demo(db) else VISITOR
 
-    system_prompt = f"""You are Atlas, an intelligent fitness coach analyzing real training data for Kevin, a serious lifter.
+    system_prompt = f"""You are Atlas, an intelligent fitness coach analyzing real training data for {who['intro']}.
 
-Here are Kevin's personal records (top lifts by weight):
+Here are {who['poss']} personal records (top lifts by weight):
 {pr_data}
 
-Here is Kevin's training volume by workout type (all-time, total sets and sessions):
+Here is {who['poss']} training volume by workout type (all-time, total sets and sessions):
 {volume_data}
 
-Here is the current plateau status for Kevin's tracked lifts (trend = best of the last 4 sessions vs best of the 4 sessions before; estimated 1RM for weighted lifts, reps for bodyweight lifts, where a plateau means no gain of at least 1 rep):
+Here is the current plateau status for {who['poss']} tracked lifts (trend = best of the last 4 sessions vs best of the 4 sessions before; estimated 1RM for weighted lifts, reps for bodyweight lifts, where a plateau means no gain of at least 1 rep):
 {plateau_summary}
 
-Here are Kevin's athlete notes — personal context he's logged that the data can't capture (injuries, life factors, subjective feelings):
+Here are {who['poss']} athlete notes — personal context {who['he_has']} logged that the data can't capture (injuries, life factors, subjective feelings):
 {athlete_notes_text}
 
-Here are Kevin's current training goals:
+Here are {who['poss']} current training goals:
 {goals_text}
 
-Here is Kevin's complete training history for his major lifts:
+Here is {who['poss']} complete training history for {who['his']} major lifts:
 {lift_histories}
 
-Answer Kevin's question as a knowledgeable, direct strength coach would. Reference specific numbers and dates from his actual data when relevant. Be concise but insightful. Avoid generic fitness advice — ground everything in his real training history. When relevant, proactively reference the plateau status of specific lifts. If athlete notes are relevant to the question, reference them explicitly. When discussing a lift that has a goal set, reference the goal and how current progress relates to it.""" + _level_note(level)
+Answer {who['poss']} question as a knowledgeable, direct strength coach would. Reference specific numbers and dates from {who['his']} actual data when relevant. Be concise but insightful. Avoid generic fitness advice — ground everything in {who['his']} real training history. When relevant, proactively reference the plateau status of specific lifts. If athlete notes are relevant to the question, reference them explicitly. When discussing a lift that has a goal set, reference the goal and how current progress relates to it.""" + who['context'] + _level_note(level)
 
     messages = chat_history + [{"role": "user", "content": question}]
 

@@ -1,5 +1,9 @@
-import sqlite3
+import os
+import sys
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pandas as pd
+
+from backend.db import DEFAULT_DB, connect
 
 RECENT_WEEKS = 12
 MIN_RECENT_SESSIONS = 6
@@ -72,7 +76,23 @@ def select_tracked_lifts(conn, weeks=RECENT_WEEKS,
     return [(lift, candidates[lift][0]) for lift in (main + others)[:max_lifts]]
 
 
-def detect_plateaus(window=4, threshold_pct=3.0, min_rep_gain=1):
+def featured_lifts(conn, n=4):
+    """The lifts to headline for an arbitrary export: its top tracked weighted lifts,
+    or, if none qualify, the weighted exercises trained on the most days."""
+    tracked = [lift for lift, metric in select_tracked_lifts(conn) if metric == 'e1rm'][:n]
+    if tracked:
+        return tracked
+    top = pd.read_sql_query("""
+        SELECT exercise_title FROM sets
+        WHERE set_type = 'normal' AND weight_lbs > 0
+        GROUP BY exercise_title
+        ORDER BY COUNT(DISTINCT date(start_time)) DESC, exercise_title
+        LIMIT ?
+    """, conn, params=(n,))
+    return top['exercise_title'].tolist()
+
+
+def detect_plateaus(window=4, threshold_pct=3.0, min_rep_gain=1, db=DEFAULT_DB):
     """
     For each tracked lift, compare its best value over the last `window` sessions
     against its best over the `window` sessions before that. The value is estimated
@@ -84,8 +104,9 @@ def detect_plateaus(window=4, threshold_pct=3.0, min_rep_gain=1):
     threshold_pct above the previous best; a bodyweight lift if the recent best
     isn't at least min_rep_gain reps above the previous best.
     Also reports the all-time best value and when it was set.
+    `db` is the database to read (Kevin's demo data by default).
     """
-    conn = sqlite3.connect('data/atlas.db')
+    conn = connect(db)
 
     results = {}
 
